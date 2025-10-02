@@ -18,6 +18,8 @@
   },
   "scripts": {
     "build:browser": "rollup -c",
+    "copy": "cp dist/y-vditor.js demo/y-vditor.js && cp dist/y-vditor.min.js demo/y-vditor.min.js",
+    "build": "npm run build:browser && npm run copy",
     "prepublishOnly": "npm run build:browser"
   },
   "keywords": [

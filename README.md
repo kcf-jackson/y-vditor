@@ -1,79 +1,17 @@
-# Vditor + Yjs Collaborative Editing Demo
+# y-vditor
 
-### Test
+A [Yjs](https://github.com/yjs/yjs) binding for [Vditor](https://github.com/Vanessa219/vditor) editor. 
+Currently, it only supports the instant rendering (IR) mode. Real-time cursor and selection tracking have been implemented. The binding is structured to follow the [other bindings](https://docs.yjs.dev/ecosystem/editor-bindings).
 
-```bash
-npm test
-```
+- See `dist/y-vditor.js` and `dist/y-vditor.min.js` for the built library.
+- For demo, serve and access `demo/index.html`
+- Run `npm install` to install the dependencies and `npm run build:browser` to build the library from source.
+- For testing, serve and access `tests/test.html`.
 
-Opens the test page showing mode guard validation and other tests.
-
-For headless/remote environments (Codespaces, SSH servers):
-```bash
-npm run test:headless
-```
-Then access at `http://localhost:1235`
-
-### Build for Productiont demonstrates collaborative editing using [Vditor](https://github.com/Vanessa219/vditor) editor with [Yjs](https://github.com/yjs/yjs) CRDT framework, featuring real-time cursor and selection tracking.
-
-## Project Structure
-
-```
-.
-├── index.html              # Main HTML file
-├── index.js                # Application entry point (uses y-vditor binding)
-├── package.json            # Dependencies and scripts
-├── y-vditor/              # YJS binding module (follows y-prosemirror pattern)
-│   ├── index.js           # Module exports
-│   ├── y-vditor.js        # Main binding implementation
-│   └── README.md          # Detailed binding documentation
-├── VditorYjsBinding.js    # Legacy standalone class (deprecated)
-└── index-modular.js       # Example using legacy class
-```
-
-## Features
-
-✨ **Standard YJS Binding**: Follows the same pattern as `y-prosemirror`, `y-codemirror`  
-🎯 **IR Mode Support**: Specifically designed for Vditor's IR (Instant Rendering) mode  
-🔄 **Real-time Sync**: Collaborative editing with multiple users  
-👥 **Cursor Tracking**: See where other users are typing and selecting  
-🎨 **Color-coded Users**: Each user gets a unique color  
-⚡ **Efficient Updates**: Uses diff-match-patch for minimal network traffic  
-🛡️ **Mode Guard**: Enforces IR mode requirement with clear error messages
-
-## Quick Start
-
-### Install Dependencies
-
-```bash
-npm install
-```
-
-### Run Development Server
-
-```bash
-npm start
-```
-
-This will start Parcel dev server and open the app in your browser.
-
-### Run Tests
-
-```bash
-npm test
-```
-
-Opens the test page showing mode guard validation and other tests.
-
-### Build for Production
-
-```bash
-npm build
-```
 
 ## Usage
 
-### Using the y-vditor Binding (Recommended)
+### Using the y-vditor Binding 
 
 ```javascript
 import Vditor from 'vditor'
@@ -103,49 +41,20 @@ const vditor = new Vditor('editor', {
 
 ### Important: IR Mode Requirement
 
-The `y-vditor` binding **only works with IR mode**. It will throw a clear error if you try to use it with other modes:
-
-```javascript
-// ✅ Correct
-const vditor = new Vditor('editor', { mode: 'ir' })
-
-// ❌ Wrong - Will throw: "VditorBinding only supports IR mode"
-const vditor = new Vditor('editor', { mode: 'wysiwyg' })
-```
+The `y-vditor` binding **only works with IR mode**. It will throw an error if you try to use it with other modes.
 
 **Why IR mode only?**
 - IR mode provides direct DOM access needed for cursor tracking
 - Consistent content structure for path-based cursor resolution
 - Other modes (WYSIWYG, SV) have different DOM structures
 
-## Architecture
 
-### y-vditor Module
-
-Located in `./y-vditor/`, this module follows YJS binding conventions:
-
-- **Constructor Pattern**: `new VditorBinding(ytext, vditor, awareness, options)`
-- **Mutex Pattern**: Prevents infinite update loops
-- **Transaction-based**: All Y.Text updates wrapped in transactions
-- **Standard Lifecycle**: Implements `destroy()` for cleanup
-- **Mode Validation**: Enforces IR mode requirement
-
-### Comparison with Other YJS Bindings
-
-| Feature | y-vditor | y-prosemirror | y-codemirror |
-|---------|----------|---------------|--------------|
-| Constructor Pattern | ✅ | ✅ | ✅ |
-| Mutex for Updates | ✅ | ✅ | ✅ |
-| Transaction-based | ✅ | ✅ | ✅ |
-| destroy() Method | ✅ | ✅ | ✅ |
-| Cursor Tracking | ✅ | ✅ | ✅ |
-| Mode Validation | ✅ (IR only) | N/A | N/A |
 
 ## Key Implementation Details
 
 ### Blank Line Preservation
 
-Vditor collapses multiple consecutive newlines. The binding automatically inserts zero-width spaces (`\u200B`) to preserve blank lines.
+The binding automatically inserts zero-width spaces (`\u200B`) to preserve blank lines.
 
 ### Cursor Position Serialization
 
@@ -246,15 +155,6 @@ window.binding._renderCursors()
 3. **Cursor Stability**: Complex formatting changes may temporarily disrupt cursor positions
 4. **Mobile Support**: Cursor tracking doesn't work well on mobile devices
 
-## Contributing
-
-When contributing to the y-vditor binding, please:
-
-1. Maintain the constructor signature: `(ytext, editor, awareness, options)`
-2. Keep the mutex pattern for preventing update loops
-3. Use Y.Doc transactions for all Y.Text modifications
-4. Implement proper cleanup in `destroy()`
-5. Add tests for new features
 
 ## License
 

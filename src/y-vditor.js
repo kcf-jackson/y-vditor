@@ -177,8 +177,9 @@ export class VditorBinding {
   /**
    * Update editor content from Y.Text
    * @private
+   * @param {boolean} [forceUpdate=false] - Force update even if content is the same
    */
-  _updateEditorFromYText () {
+  _updateEditorFromYText (forceUpdate = false) {
     if (this._isDestroyed) return
 
     let remote = this.ytext.toString()
@@ -187,7 +188,7 @@ export class VditorBinding {
     let current = this.vditor.getValue()
     current = current.replace(/\r\n/g, '\n')
 
-    if (remote === current) {
+    if (remote === current && !forceUpdate) {
       this._lastValue = remote
       return
     }
@@ -203,9 +204,67 @@ export class VditorBinding {
       return result
     })
 
-    this.vditor.setValue(processedRemote)
-    this._lastValue = remote
-    this._isSynced = true
+    // --- Preserve cursor/selection and batch awareness ---
+    const root = this.vditor.vditor.ir.element
+    const sel = window.getSelection()
+    let anchorInfo = null
+    let focusInfo = null
+    let awarenessSuppressed = false
+    if (sel && sel.rangeCount > 0 && root.contains(sel.anchorNode) && root.contains(sel.focusNode)) {
+      anchorInfo = pointToPathOffset(root, sel.anchorNode, sel.anchorOffset)
+      focusInfo = pointToPathOffset(root, sel.focusNode, sel.focusOffset)
+    }
+
+    // Suppress awareness updates if possible
+    if (this.awareness && typeof this.awareness.setLocalStateField === 'function') {
+      // Set a flag to suppress local awareness updates
+      this._suppressAwareness = true
+      awarenessSuppressed = true
+    }
+
+    try {
+      this.vditor.setValue(processedRemote)
+      this._lastValue = remote
+      this._isSynced = true
+
+      // --- Restore cursor/selection and re-enable awareness ---
+      if (anchorInfo && focusInfo) {
+        setTimeout(() => {
+          try {
+            const newRoot = this.vditor.vditor.ir.element
+            const anchorNode = pathToNode(newRoot, anchorInfo.path)
+            const focusNode = pathToNode(newRoot, focusInfo.path)
+            // Validate nodes exist and are still in DOM
+            if (anchorNode && focusNode && newRoot.contains(anchorNode) && newRoot.contains(focusNode)) {
+              const range = document.createRange()
+              try {
+                range.setStart(anchorNode, clampOffset(anchorNode, anchorInfo.offset))
+                range.setEnd(focusNode, clampOffset(focusNode, focusInfo.offset))
+                const selection = window.getSelection()
+                if (selection) {
+                  selection.removeAllRanges()
+                  selection.addRange(range)
+                }
+              } catch (e) {
+                // ignore selection restore errors
+              }
+            }
+          } finally {
+            // Always re-enable awareness and broadcast correct cursor
+            if (awarenessSuppressed && this.awareness && typeof this.awareness.setLocalStateField === 'function') {
+              this._suppressAwareness = false
+              // Manually broadcast the correct cursor position
+              this._onSelectionChange()
+            }
+          }
+        }, 0)
+      }
+    } finally {
+      // Ensure suppression is always cleared, even if setValue fails
+      if (awarenessSuppressed && !anchorInfo) {
+        this._suppressAwareness = false
+      }
+    }
 
     if (this.overlayElement) {
       this._renderCursors()
@@ -235,7 +294,7 @@ export class VditorBinding {
       const doc = /** @type {Y.Doc} */ (this.ytext.doc)
       doc.transact(() => {
         let cursor = 0
-        for (const [op, chunk] of diffs) {
+                for (const [op, chunk] of diffs) {
           if (op === 0) {
             cursor += chunk.length
           } else if (op === -1) {
@@ -327,6 +386,9 @@ export class VditorBinding {
    */
   _onSelectionChange () {
     if (this._isDestroyed || !this.awareness) return
+
+    // Suppress awareness update if batching is active
+    if (this._suppressAwareness) return
 
     const root = this.vditor.vditor.ir.element
 
