@@ -1,20 +1,51 @@
 {
-  "name": "vditor-yjs-demo",
+  "name": "y-vditor",
   "version": "1.0.0",
-  "description": "Vditor + Yjs IR demo with npm and build system",
-  "scripts": {
-    "start": "parcel index.html --open",
-    "build": "parcel build index.html"
+  "description": "Yjs binding for Vditor editor (IR mode)",
+  "main": "src/y-vditor.js",
+  "type": "module",
+  "browser": "dist/y-vditor.min.js",
+  "files": [
+    "src",
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "import": "./src/y-vditor.js",
+      "require": "./src/y-vditor.js"
+    }
   },
-  "devDependencies": {
-    "buffer": "^6.0.3",
-    "parcel": "^2.11.0",
-    "process": "^0.11.10"
+  "scripts": {
+    "build:browser": "rollup -c",
+    "prepublishOnly": "npm run build:browser"
+  },
+  "keywords": [
+    "yjs",
+    "vditor",
+    "collaborative",
+    "crdt",
+    "editor",
+    "binding"
+  ],
+  "author": "",
+  "license": "MIT",
+  "peerDependencies": {
+    "vditor": "^3.0.0"
   },
   "dependencies": {
     "diff-match-patch": "^1.0.5",
-    "vditor": "^3.11.2",
     "y-websocket": "^3.0.0",
     "yjs": "^13.6.27"
+  },
+  "devDependencies": {
+    "@rollup/plugin-commonjs": "^28.0.6",
+    "@rollup/plugin-node-resolve": "^16.0.1",
+    "@rollup/plugin-terser": "^0.4.4",
+    "rollup": "^2.79.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "your-repo-url"
   }
 }

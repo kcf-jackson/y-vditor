@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>y-vditor Mode Guard Tests</title>
+  <link rel="stylesheet" href="https://unpkg.com/vditor/dist/index.css">
+  
+  <!-- Import map for ESM CDN imports -->
+  <script type="importmap">
+    {
+      "imports": {
+        "vditor": "https://cdn.jsdelivr.net/npm/vditor@3.11.2/+esm",
+        "yjs": "https://cdn.jsdelivr.net/npm/yjs@13.6.27/+esm",
+        "diff-match-patch": "https://cdn.jsdelivr.net/npm/diff-match-patch@1.0.5/+esm"
+      }
+    }
+  </script>
+  
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 800px;
+      margin: 40px auto;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    h1 {
+      color: #333;
+      border-bottom: 2px solid #3b82f6;
+      padding-bottom: 10px;
+    }
+    .test-result {
+      background: white;
+      border-radius: 8px;
+      padding: 16px;
+      margin: 16px 0;
+      border-left: 4px solid #ccc;
+    }
+    .test-result.pass {
+      border-left-color: #22c55e;
+    }
+    .test-result.fail {
+      border-left-color: #ef4444;
+    }
+    .test-title {
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+    .test-pass {
+      color: #22c55e;
+    }
+    .test-fail {
+      color: #ef4444;
+    }
+    .test-message {
+      color: #666;
+      font-size: 14px;
+      margin-top: 8px;
+      padding: 8px;
+      background: #f9fafb;
+      border-radius: 4px;
+    }
+    #test-containers {
+      display: none;
+    }
+    .summary {
+      background: white;
+      border-radius: 8px;
+      padding: 20px;
+      margin: 20px 0;
+      text-align: center;
+    }
+    .summary.success {
+      border: 2px solid #22c55e;
+    }
+    .summary.failure {
+      border: 2px solid #ef4444;
+    }
+  </style>
+</head>
+<body>
+  <h1>y-vditor Mode Guard Tests</h1>
+  <div id="results"></div>
+  <div id="summary"></div>
+  
+  <!-- Hidden containers for test editors -->
+  <div id="test-containers">
+    <div id="test-ir"></div>
+    <div id="test-wysiwyg"></div>
+    <div id="test-sv"></div>
+    <div id="test-invalid"></div>
+  </div>
+
+  <script type="module">
+    import Vditor from 'vditor'
+    import * as Y from 'yjs'
+    import { VditorBinding } from '../src/y-vditor.js'
+
+    const results = []
+    const resultsContainer = document.getElementById('results')
+    const summaryContainer = document.getElementById('summary')
+
+    function addResult(testName, passed, message) {
+      results.push({ testName, passed, message })
+      
+      const div = document.createElement('div')
+      div.className = `test-result ${passed ? 'pass' : 'fail'}`
+      
+      const title = document.createElement('div')
+      title.className = 'test-title'
+      title.innerHTML = `
+        <span class="test-${passed ? 'pass' : 'fail'}">
+          ${passed ? '✅' : '❌'} ${passed ? 'PASS' : 'FAIL'}
+        </span>
+        : ${testName}
+      `
+      
+      const messageDiv = document.createElement('div')
+      messageDiv.className = 'test-message'
+      messageDiv.textContent = message
+      
+      div.appendChild(title)
+      div.appendChild(messageDiv)
+      resultsContainer.appendChild(div)
+    }
+
+    function showSummary() {
+      const total = results.length
+      const passed = results.filter(r => r.passed).length
+      const failed = total - passed
+      
+      summaryContainer.className = `summary ${failed === 0 ? 'success' : 'failure'}`
+      summaryContainer.innerHTML = `
+        <h2>Test Summary</h2>
+        <p><strong>Total:</strong> ${total} tests</p>
+        <p><strong>Passed:</strong> <span class="test-pass">${passed}</span></p>
+        <p><strong>Failed:</strong> <span class="test-fail">${failed}</span></p>
+        <p>${failed === 0 ? '🎉 All tests passed!' : '⚠️ Some tests failed'}</p>
+      `
+    }
+
+    // Run tests
+    async function runTests() {
+      console.log('=== Testing VditorBinding Mode Guard ===\n')
+
+      const ydoc = new Y.Doc()
+      const ytext = ydoc.getText('test')
+
+      // Test 1: IR mode should work ✅
+      console.log('Test 1: IR mode (should succeed)')
+      await new Promise((resolve) => {
+        try {
+          const vditorIR = new Vditor('test-ir', {
+            mode: 'ir',
+            after() {
+              try {
+                const binding = new VditorBinding(ytext, vditorIR)
+                console.log('✅ PASS: IR mode binding created successfully')
+                addResult(
+                  'Test 1: IR mode initialization',
+                  true,
+                  'Successfully created binding with IR mode'
+                )
+                binding.destroy()
+              } catch (err) {
+                console.error('❌ FAIL:', err.message)
+                addResult(
+                  'Test 1: IR mode initialization',
+                  false,
+                  `Failed to create binding: ${err.message}`
+                )
+              }
+              resolve()
+            }
+          })
+        } catch (err) {
+          console.error('❌ FAIL: Could not initialize Vditor IR:', err.message)
+          addResult(
+            'Test 1: IR mode initialization',
+            false,
+            `Could not initialize Vditor: ${err.message}`
+          )
+          resolve()
+        }
+      })
+
+      // Test 2: WYSIWYG mode should fail ❌
+      console.log('\nTest 2: WYSIWYG mode (should fail with clear error)')
+      await new Promise((resolve) => {
+        try {
+          const vditorWYSIWYG = new Vditor('test-wysiwyg', {
+            mode: 'wysiwyg',
+            after() {
+              try {
+                const binding = new VditorBinding(ytext, vditorWYSIWYG)
+                console.error('❌ FAIL: Should have thrown an error for WYSIWYG mode')
+                addResult(
+                  'Test 2: WYSIWYG mode rejection',
+                  false,
+                  'Should have thrown error but binding was created'
+                )
+                binding.destroy()
+              } catch (err) {
+                if (err.message.includes('only supports IR mode')) {
+                  console.log('✅ PASS: Correctly rejected WYSIWYG mode')
+                  console.log('   Error message:', err.message)
+                  addResult(
+                    'Test 2: WYSIWYG mode rejection',
+                    true,
+                    `Correctly rejected with: "${err.message}"`
+                  )
+                } else {
+                  console.error('❌ FAIL: Wrong error:', err.message)
+                  addResult(
+                    'Test 2: WYSIWYG mode rejection',
+                    false,
+                    `Wrong error message: ${err.message}`
+                  )
+                }
+              }
+              resolve()
+            }
+          })
+        } catch (err) {
+          console.error('Could not initialize Vditor WYSIWYG:', err.message)
+          addResult(
+            'Test 2: WYSIWYG mode rejection',
+            false,
+            `Could not initialize Vditor: ${err.message}`
+          )
+          resolve()
+        }
+      })
+
+      // Test 3: SV mode should fail ❌
+      console.log('\nTest 3: SV mode (should fail with clear error)')
+      await new Promise((resolve) => {
+        try {
+          const vditorSV = new Vditor('test-sv', {
+            mode: 'sv',
+            after() {
+              try {
+                const binding = new VditorBinding(ytext, vditorSV)
+                console.error('❌ FAIL: Should have thrown an error for SV mode')
+                addResult(
+                  'Test 3: SV mode rejection',
+                  false,
+                  'Should have thrown error but binding was created'
+                )
+                binding.destroy()
+              } catch (err) {
+                if (err.message.includes('only supports IR mode')) {
+                  console.log('✅ PASS: Correctly rejected SV mode')
+                  console.log('   Error message:', err.message)
+                  addResult(
+                    'Test 3: SV mode rejection',
+                    true,
+                    `Correctly rejected with: "${err.message}"`
+                  )
+                } else {
+                  console.error('❌ FAIL: Wrong error:', err.message)
+                  addResult(
+                    'Test 3: SV mode rejection',
+                    false,
+                    `Wrong error message: ${err.message}`
+                  )
+                }
+              }
+              resolve()
+            }
+          })
+        } catch (err) {
+          console.error('Could not initialize Vditor SV:', err.message)
+          addResult(
+            'Test 3: SV mode rejection',
+            false,
+            `Could not initialize Vditor: ${err.message}`
+          )
+          resolve()
+        }
+      })
+
+      // Test 4: Invalid Y.Text
+      console.log('\nTest 4: Invalid Y.Text (should fail)')
+      await new Promise((resolve) => {
+        try {
+          const vditorIR = new Vditor('test-invalid', {
+            mode: 'ir',
+            after() {
+              try {
+                const binding = new VditorBinding(null, vditorIR)
+                console.error('❌ FAIL: Should have thrown an error for null ytext')
+                addResult(
+                  'Test 4: Invalid Y.Text rejection',
+                  false,
+                  'Should have thrown error but binding was created'
+                )
+                binding.destroy()
+              } catch (err) {
+                if (err.message.includes('Y.Text instance')) {
+                  console.log('✅ PASS: Correctly rejected invalid Y.Text')
+                  console.log('   Error message:', err.message)
+                  addResult(
+                    'Test 4: Invalid Y.Text rejection',
+                    true,
+                    `Correctly rejected with: "${err.message}"`
+                  )
+                } else {
+                  console.error('❌ FAIL: Wrong error:', err.message)
+                  addResult(
+                    'Test 4: Invalid Y.Text rejection',
+                    false,
+                    `Wrong error message: ${err.message}`
+                  )
+                }
+              }
+              resolve()
+            }
+          })
+        } catch (err) {
+          console.error('Could not initialize Vditor:', err.message)
+          addResult(
+            'Test 4: Invalid Y.Text rejection',
+            false,
+            `Could not initialize Vditor: ${err.message}`
+          )
+          resolve()
+        }
+      })
+
+      console.log('\n=== Mode Guard Tests Complete ===')
+      showSummary()
+    }
+
+    // Start tests
+    runTests()
+  </script>
+</body>
+</html>
