@@ -4,7 +4,7 @@
   "description": "Yjs binding for Vditor editor (IR mode)",
   "main": "src/y-vditor.js",
   "type": "module",
-  "browser": "dist/y-vditor.min.js",
+  "browser": "dist/y-vditor-bundle.min.js",
   "files": [
     "src",
     "dist",
@@ -18,7 +18,7 @@
   },
   "scripts": {
     "build:browser": "rollup -c",
-    "copy": "cp dist/y-vditor.js demo/y-vditor.js && cp dist/y-vditor.min.js demo/y-vditor.min.js",
+    "copy": "cp dist/y-vditor-bundle.js demo/y-vditor-bundle.js && cp dist/y-vditor-bundle.min.js demo/y-vditor-bundle.min.js",
     "build": "npm run build:browser && npm run copy",
     "prepublishOnly": "npm run build:browser"
   },
