@@ -1,0 +1,20 @@
+{
+  "name": "vditor-yjs-demo",
+  "version": "1.0.0",
+  "description": "Vditor + Yjs IR demo with npm and build system",
+  "scripts": {
+    "start": "parcel index.html --open",
+    "build": "parcel build index.html"
+  },
+  "devDependencies": {
+    "buffer": "^6.0.3",
+    "parcel": "^2.11.0",
+    "process": "^0.11.10"
+  },
+  "dependencies": {
+    "diff-match-patch": "^1.0.5",
+    "vditor": "^3.11.2",
+    "y-websocket": "^3.0.0",
+    "yjs": "^13.6.27"
+  }
+}
