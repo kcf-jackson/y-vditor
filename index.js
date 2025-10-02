@@ -106,53 +106,96 @@ function initializeApp() {
 				root.addEventListener('compositionstart', () => composing = true);
 				root.addEventListener('compositionend', () => { composing = false; schedulePush(); });
 
-				// Track consecutive Enter key presses to preserve blank lines
-				let consecutiveEnters = 0;
+				// Track Enter key presses to preserve blank lines
+				// When user presses Enter, check if we need to add zero-width space
 				let lastEnterTime = 0;
 				root.addEventListener('keydown', (e) => {
-					if (e.key === 'Enter') {
-						const now = Date.now();
-						// If Enter pressed within 500ms of last Enter, it's consecutive
-						if (now - lastEnterTime < 500) {
-							consecutiveEnters++;
-						} else {
-							consecutiveEnters = 1;
-						}
-						lastEnterTime = now;
+					if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+						lastEnterTime = Date.now();
 						
-						// If this is the 2nd+ consecutive Enter (creating blank lines)
-						// Insert a zero-width space to preserve the blank line
-						if (consecutiveEnters >= 2 && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-							// Let Vditor handle the first Enter, then insert zwsp
-							setTimeout(() => {
-								const sel = window.getSelection();
-								if (sel && sel.rangeCount > 0) {
-									const range = sel.getRangeAt(0);
-									const zwsp = document.createTextNode('\u200B');
-									range.insertNode(zwsp);
-									range.setStartAfter(zwsp);
-									range.collapse(true);
-									sel.removeAllRanges();
-									sel.addRange(range);
-									schedulePush();
+						// After Enter is processed, check if we created an empty paragraph
+						setTimeout(() => {
+							const sel = window.getSelection();
+							if (sel && sel.rangeCount > 0) {
+								const range = sel.getRangeAt(0);
+								const container = range.startContainer;
+								
+								// Get the parent paragraph element
+								let para = container.nodeType === Node.ELEMENT_NODE 
+									? container 
+									: container.parentElement;
+								
+								// Walk up to find the paragraph/block element
+								while (para && para !== root && !para.hasAttribute('data-block')) {
+									para = para.parentElement;
 								}
-							}, 0);
-						}
-					} else if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Meta' && e.key !== 'Alt') {
-						// Any other key resets the counter
-						consecutiveEnters = 0;
+								
+								if (para && para !== root) {
+									const text = para.textContent || '';
+									// If paragraph is empty or only has whitespace, add zero-width space
+									if (text.trim() === '' && !text.includes('\u200B')) {
+										const zwsp = document.createTextNode('\u200B');
+										// Insert at the beginning of the paragraph
+										if (para.firstChild) {
+											para.insertBefore(zwsp, para.firstChild);
+										} else {
+											para.appendChild(zwsp);
+										}
+										// Move cursor after the zero-width space
+										const newRange = document.createRange();
+										newRange.setStartAfter(zwsp);
+										newRange.collapse(true);
+										sel.removeAllRanges();
+										sel.addRange(newRange);
+										schedulePush();
+									}
+								}
+							}
+						}, 20);
 					}
 				});
 
 				// Selection & caret broadcasting (collapsed + ranges)
 				document.addEventListener('selectionchange', throttle(() => {
-					if (!root.contains(document.activeElement)) return;
+					if (!root.contains(document.activeElement)) {
+						// Editor lost focus - clear cursor position
+						awareness.setLocalStateField('cursor', null);
+						return;
+					}
 					const sel = window.getSelection();
-					if (!sel || sel.rangeCount === 0) return;
+					if (!sel || sel.rangeCount === 0) {
+						// No selection - clear cursor
+						awareness.setLocalStateField('cursor', null);
+						return;
+					}
 
 					const anchorInfo = pointToPathOffset(root, sel.anchorNode, sel.anchorOffset);
 					const focusInfo = pointToPathOffset(root, sel.focusNode, sel.focusOffset);
-					if (!anchorInfo || !focusInfo) return;
+					
+					if (!anchorInfo || !focusInfo) {
+						console.warn('Could not resolve cursor position:', {
+							anchorNode: sel.anchorNode,
+							anchorOffset: sel.anchorOffset,
+							focusNode: sel.focusNode,
+							focusOffset: sel.focusOffset
+						});
+						// Don't broadcast invalid cursor position
+						return;
+					}
+					
+					// Check if cursor is at document start (potential idle/default state)
+					// If both anchor and focus are at the very beginning and editor doesn't have focus
+					const isAtStart = anchorInfo.path?.length === 2 && 
+					                  anchorInfo.offset === 0 && 
+					                  focusInfo.path?.length === 2 && 
+					                  focusInfo.offset === 0;
+					
+					if (isAtStart && !document.hasFocus()) {
+						// Likely an idle state, don't broadcast
+						awareness.setLocalStateField('cursor', null);
+						return;
+					}
+					
 					const mdSelection = typeof v.getSelection === 'function' ? v.getSelection() : null;
 
 					awareness.setLocalStateField('cursor', {
@@ -188,9 +231,6 @@ function initializeApp() {
 		// Normalize line endings for consistency
 		remote = remote.replace(/\r\n/g, '\n');
 		
-		console.log('[RECEIVE] hydrateFromYText called');
-		console.log('[RECEIVE] remote from ytext:', JSON.stringify(remote));
-		
 		// Only initialize document if we're synced and there's no content yet
 		if (isSynced && !remote && !docInitialized) {
 			docInitialized = true;
@@ -202,7 +242,6 @@ function initializeApp() {
 			applyingRemote = false;
 			initialHydrated = true;
 			queuePaint();
-			console.log('[RECEIVE] Initialized with default markdown');
 			return;
 		}
 
@@ -212,44 +251,27 @@ function initializeApp() {
 			let current = v.getValue();
 			current = current.replace(/\r\n/g, '\n');
 			
-			console.log('[RECEIVE] current from editor:', JSON.stringify(current));
-			console.log('[RECEIVE] remote !== current?', remote !== current);
-			
 			if (remote !== current) {
-				console.log('[RECEIVE] Calling setValue with:', JSON.stringify(remote));
-				
-				// Save cursor position before setValue
-				const root = v.vditor.ir.element;
-				const hadFocus = root.contains(document.activeElement);
-				
-				// Vditor collapses multiple consecutive newlines (3+ newlines)
-				// To preserve blank lines, we need to insert zero-width spaces
-				// Convert sequences of 3+ newlines into paragraph breaks with &zwsp;
+				// Vditor collapses 3+ consecutive newlines into 2 newlines
+				// To preserve blank lines, insert zero-width space between paragraphs
 				let processedRemote = remote;
-				// Replace 3 or more consecutive newlines with paragraph breaks containing zero-width space
+				
+				// Replace sequences of 3+ newlines with newlines separated by zero-width spaces
+				// Example: "\n\n\n" becomes "\n\n\u200B\n\n"
 				processedRemote = processedRemote.replace(/\n\n\n+/g, (match) => {
-					// For N newlines (N >= 3), we want (N-2) empty paragraphs
-					// Each empty paragraph is represented by: \n\n&zwsp;\n
 					const numNewlines = match.length;
-					const numEmptyParas = numNewlines - 2;
+					// We need (numNewlines - 2) empty paragraphs with zero-width spaces
 					let result = '\n\n'; // First paragraph break
-					for (let i = 0; i < numEmptyParas; i++) {
-						result += '\u200B\n\n'; // zero-width space + paragraph break
+					for (let i = 0; i < numNewlines - 2; i++) {
+						result += '\u200B\n\n'; // Empty paragraph with zero-width space
 					}
 					return result;
 				});
 				
-				console.log('[RECEIVE] Processed remote:', JSON.stringify(processedRemote));
-				
-				// Set the value
 				v.setValue(processedRemote);
 				
-				// Check immediately after
-				const afterValue = v.getValue();
-				console.log('[RECEIVE] Immediately after setValue:', JSON.stringify(afterValue));
-				console.log('[RECEIVE] Editor HTML (first 500 chars):', root.innerHTML.substring(0, 500));
-			} else {
-				console.log('[RECEIVE] Skipping setValue, content matches');
+				// Check what we got back
+				const afterValue = v.getValue().replace(/\r\n/g, '\n');
 			}
 			// Always update lastLocal to match remote, even if setValue wasn't called
 			// This prevents drift between lastLocal and the actual ytext content
@@ -257,7 +279,6 @@ function initializeApp() {
 		} else if (!initialHydrated) {
 			// First time setup with default content (only for display, not synced yet)
 			// But keep lastLocal empty to match ytext
-			console.log('[RECEIVE] First hydration with placeholder');
 			v.setValue(defaultMarkdown);
 			lastLocal = ''; // Keep this in sync with ytext (which is empty)
 		}
@@ -271,7 +292,6 @@ function initializeApp() {
 		if (applyingRemote || composing) return;
 		
 		// Get the value - in IR mode, getValue() should return markdown
-		// But we need to ensure it's properly capturing all newlines
 		let next = v.getValue();
 		
 		// Vditor might normalize line endings, ensure consistent line endings
@@ -280,9 +300,6 @@ function initializeApp() {
 		const prev = lastLocal;
 		
 		if (prev === next) return;
-
-		console.log('[SEND] Applying local change to ytext');
-		console.log('[SEND] next:', JSON.stringify(next));
 
 		const diffs = dmp.diff_main(prev, next);
 		dmp.diff_cleanupEfficiency(diffs);
@@ -296,7 +313,6 @@ function initializeApp() {
 			}
 		});
 		lastLocal = next;
-		console.log('[SEND] ytext after transaction:', JSON.stringify(ytext.toString()));
 	}
 
 	// ---------- Remote cursor & selection painting ----------
@@ -323,10 +339,21 @@ function initializeApp() {
 			const name = state.user.name || 'user';
 
 			const { anchor, head } = state.cursor;
+			
+			// Skip if cursor data is stale (older than 5 seconds)
+			// This prevents showing stale cursors when user goes idle/unfocused
+			if (state.cursor.ts && (Date.now() - state.cursor.ts > 5000)) {
+				continue;
+			}
+			
 			const aNode = pathToNode(root, anchor?.path);
 			const hNode = pathToNode(root, head?.path);
 
-			if (!aNode || !hNode) continue;
+			// If we can't resolve the path, skip this cursor instead of showing at position 0
+			if (!aNode || !hNode) {
+				console.warn('Could not resolve remote cursor path', { anchor, head });
+				continue;
+			}
 
 			// Normalize nodes to text nodes if possible, or keep element nodes with proper offsets
 			let aTarget = aNode, aOff = anchor.offset;
@@ -337,9 +364,12 @@ function initializeApp() {
 				const textNode = firstTextNode(aNode);
 				if (textNode) {
 					aTarget = textNode;
+					// Clamp offset to the text node's length
 					aOff = Math.min(aOff, textNode.textContent.length);
 				} else {
-					aOff = 0; // Safe fallback for empty element
+					// Empty element - use the element itself with offset 0
+					aTarget = aNode;
+					aOff = 0;
 				}
 			}
 			
@@ -347,9 +377,12 @@ function initializeApp() {
 				const textNode = firstTextNode(hNode);
 				if (textNode) {
 					hTarget = textNode;
+					// Clamp offset to the text node's length
 					hOff = Math.min(hOff, textNode.textContent.length);
 				} else {
-					hOff = 0; // Safe fallback for empty element
+					// Empty element - use the element itself with offset 0
+					hTarget = hNode;
+					hOff = 0;
 				}
 			}
 
@@ -357,18 +390,34 @@ function initializeApp() {
 			hOff = clampOffset(hTarget, hOff);
 
 			const rng = document.createRange();
+			let cmp = 0; // Initialize cmp outside try block
 			try {
-				const cmp = compareDomPosition(aTarget, aOff, hTarget, hOff);
+				cmp = compareDomPosition(aTarget, aOff, hTarget, hOff);
 				if (cmp <= 0) { rng.setStart(aTarget, aOff); rng.setEnd(hTarget, hOff); }
 				else { rng.setStart(hTarget, hOff); rng.setEnd(aTarget, aOff); }
 			} catch (err) {
-				console.warn('Failed to set range for remote cursor:', err);
+				console.warn('Failed to set range for remote cursor:', err, { aTarget, aOff, hTarget, hOff });
 				continue;
 			}
 
 			if (rng.collapsed) {
-				const rect = firstNonZeroRect(rng) || rng.getBoundingClientRect();
-				if (!rect) continue;
+				let rect = firstNonZeroRect(rng) || rng.getBoundingClientRect();
+				
+				// If we still don't have a valid rect, try getting it from the container element
+				if (!rect || (rect.width === 0 && rect.height === 0)) {
+					const container = rng.startContainer;
+					if (container.nodeType === Node.ELEMENT_NODE) {
+						rect = container.getBoundingClientRect();
+					} else if (container.parentElement) {
+						rect = container.parentElement.getBoundingClientRect();
+					}
+				}
+				
+				if (!rect || (rect.width === 0 && rect.height === 0)) {
+					console.warn('Could not get rect for remote cursor');
+					continue;
+				}
+				
 				const { x, y } = toOverlayXY(rect, editorWrapRect, root);
 				addCaret(x, y, color, name);
 			} else {
@@ -457,8 +506,15 @@ function initializeApp() {
 				n = range.startContainer;
 				off = range.startOffset;
 			} catch (err) {
+				// If we can't create a range, try to find the nearest text node
 				const leaf = firstTextNode(n);
-				if (!leaf) return null;
+				if (!leaf) {
+					// No text node found - element might be empty
+					// Use the element itself and offset 0
+					const path = nodeToPath(root, n);
+					if (!path) return null;
+					return { path, offset: 0 };
+				}
 				n = leaf;
 				off = Math.min(leaf.textContent.length, off ?? 0);
 			}
@@ -466,7 +522,12 @@ function initializeApp() {
 
 		if (n.nodeType !== Node.TEXT_NODE) {
 			const leaf = firstTextNode(n);
-			if (!leaf) return null;
+			if (!leaf) {
+				// No text node found - use the element itself
+				const path = nodeToPath(root, n);
+				if (!path) return null;
+				return { path, offset: 0 };
+			}
 			n = leaf;
 			off = Math.min(off ?? 0, leaf.textContent.length);
 		}
